@@ -218,7 +218,7 @@ jobs:
   # ── Server Release: macOS aarch64 ────────────────────────────────────
   build-server-macos-aarch64:
     name: Server — macOS aarch64
-    runs-on: macos-14
+    runs-on: macos-15
 
     steps:
       - uses: actions/checkout@v4
