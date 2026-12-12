@@ -2,6 +2,18 @@
 
 let
   cfg = config.services.dust;
+
+  # Runs the release script, exporting RELEASE_COOKIE from the systemd
+  # credential first when `cookieFile` is set. The export has to happen
+  # in the same process that execs the release — an ExecStartPre export
+  # would be lost when that shell exits.
+  dustCmd =
+    if cfg.cookieFile == null then "${cfg.package}/bin/dust"
+    else pkgs.writeShellScript "dust-with-cookie" ''
+      RELEASE_COOKIE="$(< "$CREDENTIALS_DIRECTORY/cookie")"
+      export RELEASE_COOKIE
+      exec ${cfg.package}/bin/dust "$@"
+    '';
 in
 {
   options.services.dust = {
@@ -68,9 +80,12 @@ in
       default = null;
       description = ''
         Path to a file containing the Erlang distribution cookie. If set,
-        its contents are loaded into RELEASE_COOKIE at start. Keep this
-        out of the Nix store (e.g. via `sops-nix`) — anything readable by
-        the cookie holder can connect to the BEAM node.
+        its contents are loaded into RELEASE_COOKIE for `dust start` and
+        `dust stop`. Once running, Dust switches to the network cookie in
+        its secrets file, so set this to that same cookie if you want
+        `dust stop` (and remote shells) to keep working. Keep this out of
+        the Nix store (e.g. via `sops-nix`) — anything readable by the
+        cookie holder can connect to the BEAM node.
       '';
     };
 
@@ -138,8 +153,8 @@ in
         Type = "exec";
         User = cfg.user;
         Group = cfg.group;
-        ExecStart = "${cfg.package}/bin/dust start";
-        ExecStop = "${cfg.package}/bin/dust stop";
+        ExecStart = "${dustCmd} start";
+        ExecStop = "${dustCmd} stop";
         Restart = "on-failure";
         RestartSec = 5;
         LimitNOFILE = 65536;
@@ -149,13 +164,10 @@ in
 
         EnvironmentFile = lib.mkIf (cfg.environmentFile != null) cfg.environmentFile;
 
-        # If a cookie file is configured, load it as a credential and
-        # export RELEASE_COOKIE before exec'ing the release script.
+        # Exposed to `dustCmd` via $CREDENTIALS_DIRECTORY, so the file can
+        # stay readable by root only.
         LoadCredential =
           lib.mkIf (cfg.cookieFile != null) [ "cookie:${toString cfg.cookieFile}" ];
-        ExecStartPre = lib.mkIf (cfg.cookieFile != null) [
-          ''${pkgs.runtimeShell} -c 'export RELEASE_COOKIE="$(cat $CREDENTIALS_DIRECTORY/cookie)"' ''
-        ];
 
         # Hardening. `MemoryDenyWriteExecute` MUST be false — the BEAM JIT
         # and Rust NIFs map W+X pages during code loading.

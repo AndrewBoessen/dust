@@ -105,15 +105,15 @@ under `services.dust`. Common options:
 | Option                           | Default            | Description                                                                                           |
 | -------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------- |
 | `services.dust.enable`           | `false`            | Enable the daemon as a systemd service.                                                               |
-| `services.dust.package`          | `pkgs.dust`        | Package to run (typically from the flake's `overlays.default`).                                       |
+| `services.dust.package`          | flake's `dust`     | Package to run. Defaults to the flake's pinned build; override to use your own.                       |
 | `services.dust.user`             | `"dust"`           | System user the daemon runs as.                                                                       |
 | `services.dust.group`            | `"dust"`           | System group the daemon runs as.                                                                      |
 | `services.dust.dataDir`          | `/var/lib/dust`    | Persistent state directory (sets `DUST_DATA_DIR` and `HOME`).                                         |
 | `services.dust.logDir`           | `/var/log/dust`    | Log directory.                                                                                        |
 | `services.dust.apiBind`          | `"127.0.0.1"`      | API bind address (`DUST_API_BIND`).                                                                   |
 | `services.dust.apiPort`          | `4884`             | API TCP port (`DUST_API_PORT`).                                                                       |
-| `services.dust.nodeName`         | `"dust@127.0.0.1"` | `RELEASE_NODE` for the BEAM node.                                                                     |
-| `services.dust.cookieFile`       | `null`             | Path to a file with the Erlang distribution cookie (kept outside the Nix store).                      |
+| `services.dust.nodeName`         | `null`             | Override `RELEASE_NODE`. When `null`, the name is read from `<dataDir>/node_name` (set by `dustctl init`). |
+| `services.dust.cookieFile`       | `null`             | Erlang cookie used by `dust start` / `dust stop`, loaded as a systemd credential. See below.          |
 | `services.dust.environmentFile`  | `null`             | systemd `EnvironmentFile=` for secrets (e.g. `TS_AUTHKEY`).                                           |
 | `services.dust.openFirewall`     | `false`            | Open `apiPort` in the firewall. Off by default — Dust expects API traffic over loopback or Tailscale. |
 | `services.dust.extraEnvironment` | `{ }`              | Extra env vars on the unit (e.g. `{ TS_TAGS = "tag:dust-node"; }`).                                   |
@@ -133,6 +133,13 @@ Example with secrets in a sops-nix file:
   };
 }
 ```
+
+`cookieFile` only sets the cookie the BEAM boots with. Once running, Dust
+switches to the network's cookie from its secrets file in `dataDir`, so
+if you set `cookieFile`, give it that same cookie — otherwise the
+unit's `ExecStop` (`dust stop`) can't reach the node and systemd falls
+back to stopping it with SIGTERM. The file can be root-only; systemd
+passes it to the service via `LoadCredential`.
 
 `dustctl` invocations like `dustctl daemon install` / `uninstall` /
 `start` / `stop` are short-circuited on NixOS — the module owns the

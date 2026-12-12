@@ -14,21 +14,11 @@
 
   outputs = { self, nixpkgs, flake-utils, ... }:
     let
-      # The NixOS module is platform-independent; expose it at the top
-      # level so users can `imports = [ inputs.dust.nixosModules.default ];`
-      # without picking a system first.
-      nixosModule = import ./nix/module.nix;
-    in
-    {
-      nixosModules = {
-        default = nixosModule;
-        dust = nixosModule;
-      };
-
-      # Overlay that adds the daemon + CLI under `pkgs.dust` / `pkgs.dustctl`
-      # so users who import the overlay can refer to the packages naturally
-      # in their NixOS configuration.
-      overlays.default = final: prev:
+      # Builds dust/dustctl against whatever nixpkgs it's applied to. Used
+      # internally with this flake's locked nixpkgs, and exported as
+      # `overlays.unpinned` for consumers who want to share their own
+      # nixpkgs (and accept that toolchain bumps there may break the build).
+      buildOverlay = final: prev:
         let
           # The umbrella apps require `elixir ~> 1.19`, but beam28Packages
           # defaults to 1.18.x. Newer nixpkgs `mixRelease`/`fetchMixDeps`
@@ -57,11 +47,38 @@
             inherit beamPackages;
           };
         };
+
+      # The NixOS module, defaulting `services.dust.package` to this
+      # flake's locked build so no overlay is needed.
+      nixosModule = { lib, pkgs, ... }: {
+        imports = [ ./nix/module.nix ];
+        services.dust.package =
+          lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.dust;
+      };
+    in
+    {
+      nixosModules = {
+        default = nixosModule;
+        dust = nixosModule;
+      };
+
+      overlays = {
+        # Adds `pkgs.dust` / `pkgs.dustctl`, built with this flake's locked
+        # nixpkgs so consumer nixpkgs updates can't change the toolchain.
+        default = final: prev:
+          let system = final.stdenv.hostPlatform.system; in
+          {
+            dust = self.packages.${system}.dust;
+            dustctl = self.packages.${system}.dustctl;
+          };
+
+        unpinned = buildOverlay;
+      };
     } // flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = import nixpkgs {
           inherit system;
-          overlays = [ self.overlays.default ];
+          overlays = [ buildOverlay ];
         };
 
         beamPackages = pkgs.beam28Packages or pkgs.beamPackages;

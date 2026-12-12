@@ -6,8 +6,6 @@
 , cmake
 , gnumake
 , pkg-config
-, gcc
-, git
 , rustc
 , cargo
 , go
@@ -31,7 +29,7 @@
 #   rebar.config has a `git submodule update --init --recursive` pre_hook
 #   that fails in the Nix sandbox (no `.git` dir in a fetched dep). We
 #   strip that line.
-# * `argon2_elixir` is a `:make` C build — needs gcc + gnumake.
+# * `argon2_elixir` is a `:make` C build — needs gnumake (stdenv provides the C compiler).
 # * The Go tsnet sidecar is built separately in `nix/tsnet-sidecar.nix`
 #   and overlaid into `dust_bridge`'s priv dir in `postInstall`.
 let
@@ -41,16 +39,15 @@ let
   src = ../.;
 
   # Fixed-output derivation containing the BEAM-fetched hex deps. Patched
-  # post-fetch so the rocksdb dep no longer tries to run `git submodule`,
-  # and so `disk_space` (whose hex tarball omits Cargo.lock) has one
-  # generated for `importCargoLock` below.
+  # post-fetch so the rocksdb dep no longer tries to run `git submodule`.
   #
-  # `cargo` is added via overrideAttrs so we don't drop fetchMixDeps's
-  # default buildInputs (elixir/hex/rebar3/rebar).
-  mixFodDeps = (beamPackages.fetchMixDeps {
+  # Everything in here must be a pure function of mix.lock — anything that
+  # resolves versions at fetch time (e.g. `cargo generate-lockfile`) makes
+  # the hash drift whenever upstream publishes a release.
+  mixFodDeps = beamPackages.fetchMixDeps {
     pname = "${pname}-mix-deps";
     inherit src version;
-    hash = "sha256-PxGAbjtKs/G3DiemZDbMgSaMJhGQ+XAl87o04U4vEWk=";
+    hash = "sha256-aOm2lgUKeuV+UybJSzWENRYEKrLfrbsxMB9frwfJ4cA=";
 
     # Make `mix deps.get` work in the sandbox.
     env = {
@@ -65,35 +62,27 @@ let
       if [ -f $out/rocksdb/rebar.config ]; then
         chmod -R u+w $out/rocksdb
         substituteInPlace $out/rocksdb/rebar.config \
-          --replace-quiet \
+          --replace-fail \
             '{compile, "git submodule update --init --recursive"},' \
             ""
       fi
-
-      # `disk_space` is a Cargo workspace whose hex package omits
-      # Cargo.lock. Generate one here so `importCargoLock` can read it.
-      if [ -f $out/disk_space/Cargo.toml ] && [ ! -f $out/disk_space/Cargo.lock ]; then
-        chmod -R u+w $out/disk_space
-        export HOME=$TMPDIR
-        export CARGO_HOME=$TMPDIR/cargo
-        mkdir -p "$CARGO_HOME"
-        (cd $out/disk_space && cargo generate-lockfile)
-      fi
     '';
-  }).overrideAttrs (old: {
-    nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ cargo ];
-  });
+  };
 
-  # Vendor the Cargo deps for the two Rust NIFs. Both lockfiles live
-  # under deps/ inside `mixFodDeps`. Reading them through the FOD output
-  # is IFD, but it means we don't need to commit copies of the lockfiles
-  # into the repo — the hex-fetched sources are the source of truth.
+  # `disk_space` is a Cargo workspace whose hex package omits Cargo.lock,
+  # so we commit one alongside this file. Regenerate it only when bumping
+  # disk_space in mix.lock (`cargo generate-lockfile` in the dep's dir).
+  diskSpaceCargoLock = ./disk_space-Cargo.lock;
+
+  # Vendor the Cargo deps for the two Rust NIFs. rs_simd ships its
+  # Cargo.lock in the hex tarball, so we read it through the FOD output
+  # (IFD); disk_space uses the committed lockfile above.
   rsSimdCargoVendor = rustPlatform.importCargoLock {
     lockFile = "${mixFodDeps}/rs_simd/native/rs_simd_nif/Cargo.lock";
   };
 
   diskSpaceCargoVendor = rustPlatform.importCargoLock {
-    lockFile = "${mixFodDeps}/disk_space/Cargo.lock";
+    lockFile = diskSpaceCargoLock;
   };
 in
 beamPackages.mixRelease {
@@ -108,8 +97,6 @@ beamPackages.mixRelease {
     cmake
     gnumake
     pkg-config
-    gcc
-    git
     rustc
     cargo
     go
@@ -169,6 +156,7 @@ beamPackages.mixRelease {
     directory = "${rsSimdCargoVendor}"
     EOF
 
+    cp ${diskSpaceCargoLock} $MIX_DEPS_PATH/disk_space/Cargo.lock
     mkdir -p $MIX_DEPS_PATH/disk_space/.cargo
     cat > $MIX_DEPS_PATH/disk_space/.cargo/config.toml <<EOF
     [source.crates-io]
@@ -187,10 +175,7 @@ beamPackages.mixRelease {
   postInstall = ''
     bridgePriv=$(find $out/lib -maxdepth 2 -type d -name 'dust_bridge-*' -print -quit)/priv
     mkdir -p "$bridgePriv"
-    # buildGoModule names the binary after the Go module (`dust_sidecar`),
-    # but Dust.Bridge launches it as `tsnet_sidecar`. Copy with the
-    # expected name.
-    cp ${tsnetSidecar}/bin/dust_sidecar "$bridgePriv/tsnet_sidecar"
+    cp ${lib.getExe tsnetSidecar} "$bridgePriv/tsnet_sidecar"
     chmod +x "$bridgePriv/tsnet_sidecar"
   '';
 
