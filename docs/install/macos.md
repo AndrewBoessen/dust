@@ -9,14 +9,14 @@ Available artifacts on the
 
 | Component | Artifact                           |
 | --------- | ---------------------------------- |
-| Daemon    | `dust-server-macos-x86_64.tar.gz`  |
 | Daemon    | `dust-server-macos-aarch64.tar.gz` |
-| CLI       | `dustctl_macos_x86_64`             |
 | CLI       | `dustctl_macos_aarch64`            |
 
-Use the `aarch64` builds on Apple Silicon and the `x86_64` builds on
-Intel. Verify each download against the `SHA256SUMS.txt` included with
-the release.
+Prebuilt releases are Apple Silicon only. Intel Macs are no longer
+supported: GitHub Actions is retiring its last Intel macOS runners in
+August 2027, and the release binaries were dropped ahead of that. On an
+Intel Mac, build from source instead. Verify each download against the
+`SHA256SUMS.txt` included with the release.
 
 ## Daemon
 
@@ -54,8 +54,6 @@ sudo mv dustctl_macos_aarch64 /usr/local/bin/dustctl
 # macOS may quarantine the binary on first run — remove the quarantine attribute
 xattr -d com.apple.quarantine /usr/local/bin/dustctl
 ```
-
-For Intel Macs, replace `dustctl_macos_aarch64` with `dustctl_macos_x86_64`.
 
 Verify the install:
 
