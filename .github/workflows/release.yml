@@ -152,69 +152,6 @@ jobs:
           path: dust-server-linux-aarch64.tar.gz
           overwrite: true
 
-  # ── Server Release: macOS x86_64 ─────────────────────────────────────
-  build-server-macos-x86_64:
-    name: Server — macOS x86_64
-    runs-on: macos-15-intel
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Elixir
-        uses: erlef/setup-beam@v1
-        with:
-          elixir-version: ${{ env.ELIXIR_VERSION }}
-          otp-version: ${{ env.OTP_VERSION }}
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: ${{ env.GO_VERSION }}
-
-      - name: Install system dependencies
-        run: brew install snappy
-
-      - name: Cache deps
-        uses: actions/cache@v4
-        with:
-          path: deps
-          key: server-macos-x86_64-${{ hashFiles('**/mix.lock') }}
-          restore-keys: server-macos-x86_64-
-
-      - name: Install Elixir dependencies
-        run: mix deps.get --only prod
-
-      - name: Log build commit
-        run: echo "Building server (macos/x86_64) at commit ${{ github.sha }}"
-
-      - name: Build Go sidecar
-        run: |
-          cd apps/dust_bridge/native/tsnet_sidecar
-          CGO_ENABLED=0 go build -ldflags="-s -w" -o tsnet_sidecar
-          chmod +x tsnet_sidecar
-
-      - name: Copy sidecar to priv
-        run: |
-          mkdir -p apps/dust_bridge/priv
-          cp apps/dust_bridge/native/tsnet_sidecar/tsnet_sidecar apps/dust_bridge/priv/tsnet_sidecar
-          chmod +x apps/dust_bridge/priv/tsnet_sidecar
-
-      - name: Build server release
-        run: mix release dust --overwrite
-
-      - name: Package server release
-        run: |
-          cd _build/prod/rel
-          tar -czf dust-server-macos-x86_64.tar.gz dust/
-          mv dust-server-macos-x86_64.tar.gz ../../../
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: dust-server-macos-x86_64
-          path: dust-server-macos-x86_64.tar.gz
-          overwrite: true
-
   # ── Server Release: macOS aarch64 ────────────────────────────────────
   build-server-macos-aarch64:
     name: Server — macOS aarch64
@@ -377,11 +314,6 @@ jobs:
             sys_deps: |
               sudo apt-get update
               sudo apt-get install -y xz-utils
-          - target: macos_x86_64
-            runner: macos-15-intel
-            image_os: macos15
-            artifact_ext: ""
-            sys_deps: brew install xz
           - target: macos_aarch64
             runner: macos-15
             image_os: macos15
@@ -458,7 +390,6 @@ jobs:
     needs:
       - build-server-linux-x86_64
       - build-server-linux-aarch64
-      - build-server-macos-x86_64
       - build-server-macos-aarch64
       - build-server-windows-x86_64
       - build-cli
@@ -511,12 +442,10 @@ jobs:
           files: |
             artifacts/dust-server-linux-x86_64.tar.gz
             artifacts/dust-server-linux-aarch64.tar.gz
-            artifacts/dust-server-macos-x86_64.tar.gz
             artifacts/dust-server-macos-aarch64.tar.gz
             artifacts/dust-server-windows-x86_64.zip
             artifacts/dustctl_linux_x86_64
             artifacts/dustctl_linux_aarch64
-            artifacts/dustctl_macos_x86_64
             artifacts/dustctl_macos_aarch64
             artifacts/dustctl_windows_x86_64.exe
             artifacts/SHA256SUMS.txt
