@@ -1,6 +1,5 @@
 { lib
 , beamPackages
-, makeWrapper
 }:
 
 # Builds `dustctl` as a plain mix release. Burrito (used for the
@@ -35,8 +34,6 @@ beamPackages.mixRelease {
   # node, not a clustered service — the cookie is just used to talk to
   # itself, and without it the launcher refuses to start.
   removeCookie = false;
-
-  nativeBuildInputs = [ makeWrapper ];
 
   patches = [ ./patches/dustctl-no-burrito.patch ];
 

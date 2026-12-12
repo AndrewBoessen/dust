@@ -1,0 +1,44 @@
+name: Nix
+
+# Builds the flake packages whenever something that feeds a Nix hash
+# changes, so a stale mixFodDeps/vendorHash is caught here instead of in a
+# user's `nixos-rebuild`.
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "flake.nix"
+      - "flake.lock"
+      - "nix/**"
+      - "mix.lock"
+      - "**/mix.exs"
+      - "**/go.mod"
+      - "**/go.sum"
+      - "VERSION"
+      - ".github/workflows/nix.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "flake.nix"
+      - "flake.lock"
+      - "nix/**"
+      - "mix.lock"
+      - "**/mix.exs"
+      - "**/go.mod"
+      - "**/go.sum"
+      - "VERSION"
+      - ".github/workflows/nix.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build flake packages
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Build
+        run: nix build -L .#dust .#dustctl .#tsnet-sidecar
