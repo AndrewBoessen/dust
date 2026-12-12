@@ -383,8 +383,8 @@ jobs:
             artifact_ext: ""
             sys_deps: brew install xz
           - target: macos_aarch64
-            runner: macos-14
-            image_os: macos14
+            runner: macos-15
+            image_os: macos15
             artifact_ext: ""
             sys_deps: brew install xz
           - target: windows_x86_64
